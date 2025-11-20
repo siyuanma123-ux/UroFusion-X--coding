@@ -1,0 +1,182 @@
+# UroFusion-X Configuration
+defaults:
+  - _self_
+
+# Dataset Configuration
+data:
+  root_dir: "data/"
+  centers: ["center_A", "center_B", "center_C", "center_D"]
+  modalities: ["ct", "mri", "wsi", "genomics", "lab"]
+  train_split: 0.7
+  val_split: 0.15
+  test_split: 0.15
+  num_workers: 8
+  pin_memory: true
+
+# Preprocessing Configuration
+preprocessing:
+  # Imaging (CT/MRI)
+  imaging:
+    target_spacing: [1.0, 1.0, 3.0]  # mm
+    target_size: [128, 128, 64]
+    intensity_range: [-1000, 1000]  # HU for CT
+    normalization: "z_score"
+    augmentation: true
+  
+  # WSI Configuration
+  wsi:
+    patch_size: 224
+    patch_level: 0
+    overlap: 0
+    tissue_threshold: 0.7
+    max_patches: 1000
+    macenko_normalize: true
+    augmentation: true
+  
+  # Genomics Configuration
+  genomics:
+    normalization: "deseq2_vst"  # DESeq2 Variance Stabilizing Transformation
+    feature_selection: "variance"
+    top_genes: 2000
+    pathway_databases: ["KEGG", "Reactome", "BioCarta"]
+  
+  # Lab Data Configuration
+  lab:
+    imputation: "mice"
+    normalization: "robust_scaler"
+    outlier_removal: true
+
+# Model Architecture
+model:
+  # Imaging Encoder (3D Swin-UNETR)
+  imaging_encoder:
+    name: "swin_unetr_3d"
+    img_size: [128, 128, 64]
+    in_channels: 1
+    out_channels: 512
+    feature_size: 48
+    use_checkpoint: true
+    spatial_dims: 3
+    pretrained: true
+    mae_pretrain: true
+  
+  # WSI Encoder (Transformer MIL)
+  wsi_encoder:
+    name: "transformer_mil"
+    patch_encoder: "vit_small_patch16_224"
+    patch_dim: 384
+    hidden_dim: 512
+    num_heads: 8
+    num_layers: 4
+    dropout: 0.1
+    attention_pooling: true
+  
+  # Genomics Encoder (GNN)
+  genomics_encoder:
+    name: "pathway_gnn"
+    input_dim: 2000
+    hidden_dim: 256
+    num_layers: 3
+    gnn_type: "gcn"
+    dropout: 0.2
+    pathway_aggregation: "attention"
+  
+  # Lab Encoder (TabTransformer)
+  lab_encoder:
+    name: "tab_transformer"
+    input_dim: 50  # Number of lab features
+    hidden_dim: 128
+    num_heads: 4
+    num_layers: 3
+    dropout: 0.1
+  
+  # Fusion Module
+  fusion:
+    name: "gated_poe"
+    modality_dims: [512, 512, 256, 128]
+    fusion_dim: 512
+    num_heads: 8
+    dropout: 0.1
+    use_co_attention: true
+    gating_mechanism: "sigmoid"
+  
+  # Multi-task Heads
+  heads:
+    diagnosis:
+      num_classes: 3  # Normal, Benign, Malignant
+      hidden_dim: 256
+      dropout: 0.2
+    
+    grading:
+      num_classes: 4  # G1, G2, G3, G4
+      hidden_dim: 256
+      dropout: 0.2
+    
+    subtyping:
+      num_classes: 5  # Molecular subtypes
+      hidden_dim: 256
+      dropout: 0.2
+    
+    survival:
+      hidden_dim: 256
+      dropout: 0.2
+      use_deephit: true
+      num_durations: 100
+
+# Training Configuration
+training:
+  # Stage 1: Modality-specific pretraining
+  stage1:
+    epochs: 50
+    batch_size: 32
+    lr: 1e-4
+    weight_decay: 1e-5
+    scheduler: "cosine"
+    warmup_epochs: 5
+  
+  # Stage 2: Joint training
+  stage2:
+    epochs: 100
+    batch_size: 16
+    lr: 5e-5
+    weight_decay: 1e-4
+    scheduler: "cosine"
+    warmup_epochs: 10
+    modality_dropout: 0.3
+    curriculum_dropout: true
+
+# Loss Configuration
+loss:
+  diagnosis_weight: 1.0
+  grading_weight: 1.0
+  subtyping_weight: 1.0
+  survival_weight: 2.0
+  contrastive_weight: 0.5
+  consistency_weight: 0.3
+  l2_weight: 1e-4
+  
+  # Survival loss parameters
+  deephit_alpha: 0.2
+  deephit_sigma: 0.1
+  
+  # Contrastive loss parameters
+  infonce_temperature: 0.07
+
+# Evaluation Configuration
+evaluation:
+  metrics: ["auroc", "f1", "ece", "c_index", "iauc", "ibs"]
+  bootstrap_samples: 1000
+  confidence_interval: 0.95
+  missing_modality_test: true
+  ablation_study: true
+
+# Experiment Configuration
+experiment:
+  name: "urofusion_x"
+  save_dir: "experiments/"
+  log_every: 100
+  val_every: 1
+  save_every: 10
+  early_stopping_patience: 20
+  use_wandb: true
+  seed: 42
